@@ -192,6 +192,36 @@ st.markdown("<br>", unsafe_allow_html=True)
 brands_last = df[df["YEAR"] == last_yr]["BRAND"].nunique()
 brands_first = df[df["YEAR"] == first_yr]["BRAND"].nunique()
 
+# Coverage facts for the notes (whole registry, not affected by the sidebar filters)
+reg_min, reg_max = int(raw_df["YEAR"].min()), int(raw_df["YEAR"].max())
+first_reg = raw_df.groupby("BRAND")["YEAR"].min()
+last_reg = raw_df.groupby("BRAND")["YEAR"].max()
+entrants_txt = ", ".join(f"{b} ({y})" for y, b in sorted((y, b) for b, y in first_reg[first_reg > reg_min].items()))
+leavers_txt = ", ".join(f"{b} (last year: {y})" for b, y in last_reg[last_reg < reg_max].items())
+n_reg_first = raw_df[raw_df["YEAR"] == reg_min]["BRAND"].nunique()
+n_reg_last = raw_df[raw_df["YEAR"] == reg_max]["BRAND"].nunique()
+revised = raw_df.loc[raw_df["STATUS"].str.contains("Revisadas", na=False), "DATE"]
+revised_from = revised.min()[:7] if len(revised) else None
+
+with st.popover("ℹ️ Data coverage notes"):
+    st.markdown(
+        "**What this registry covers**\n\n"
+        "- RAIAVL is an administrative record: INEGI publishes what the automakers affiliated with AMIA report, "
+        "without statistical treatment. Brands that do not report are not visible here (for example, BYD).\n"
+        f"- The number of brands grew from {n_reg_first} in {reg_min} to {n_reg_last} in {reg_max}. "
+        "Part of that growth is brands entering the registry, not only the market changing. "
+        f"Entered: {entrants_txt}."
+        + (f" Left: {leavers_txt}." if leavers_txt else "")
+        + "\n"
+        + (f"- Figures are final (*Cifras Definitivas*) for the earlier months and revised (*Cifras Revisadas*) "
+           f"from {revised_from} on. Companies can still revise them.\n" if revised_from else "")
+        + f"- Only sales to the public in Mexico are shown, from January {reg_min} to December {reg_max}. "
+        "Production, exports and hybrid/electric vehicles are not included.\n"
+        "- Brands appear as reported (for example, Chrysler and Fiat are listed separately). "
+        "Rows with 0 units were removed.\n"
+        "- Chapter 5 leaves 2020 out of the monthly average because of the lockdowns."
+    )
+
 brand_units = df.groupby("BRAND")["UNITS"].sum().sort_values(ascending=False)
 top_brand, top_brand_share = brand_units.index[0], brand_units.iloc[0] / total_units * 100
 
@@ -306,6 +336,12 @@ if len(ann) >= 3:
 # ==============================================================================
 chapter_header("2. Competitive Landscape: Big Brands Are Losing Ground",
                "Who sells the most, and who is gaining or losing market share?")
+with st.popover("ℹ️ Coverage note"):
+    st.markdown(
+        "Brands joined the registry in different years, so some share changes are partly caused by new brands "
+        f"entering the panel: {entrants_txt}. Brands that do not report (for example, BYD) are not included, "
+        "so shares are shares of the **reported** market."
+    )
 
 c2_left, c2_right = st.columns(2)
 
@@ -401,6 +437,14 @@ stat_row(c2_cards)
 # ==============================================================================
 chapter_header("3. Where the Vehicles Come From: Domestic vs. Global Supply",
                "Which top brands build locally in Mexico, and how fast have imports from China grown?")
+with st.popover("ℹ️ Coverage note"):
+    st.markdown(
+        "The country comes from the registry field *Lugar de procedencia de la unidad vehicular* "
+        "(place of origin of the vehicle unit), as reported by the automakers. "
+        "\"Made in\" in this chapter means that field. It shows where each vehicle came from, "
+        "not which plant built it, and it says nothing about prices or tariffs. "
+        "Chinese brands that do not report to INEGI (for example, BYD) are not included."
+    )
 
 c3_orig_l, c3_orig_r = st.columns([1.25, 1])
 
@@ -696,6 +740,54 @@ takeaway(
     + (" is the strongest month of the first half." if month_share[3] == month_share[1:6].max() else " is also busy.")
     + "<br><b>• Action:</b> have stock and financing ready by October and start promotions in early November."
 )
+
+# ==============================================================================
+# CONCLUSION: LIMITATIONS AND RECOMMENDATIONS (always the full registry, not affected by filters)
+# ==============================================================================
+st.divider()
+st.subheader("Conclusion: What the Data Cannot See and What We Recommend")
+
+
+def reg_share(mask_year, col, value):
+    d = raw_df[raw_df["YEAR"] == mask_year]
+    return d[d[col] == value]["UNITS"].sum() / d["UNITS"].sum() * 100
+
+
+all_annual = raw_df.groupby("YEAR")["UNITS"].sum()
+nd_years = [y for y in sorted(raw_df["YEAR"].unique()) if y != 2020]
+nd_share = (
+    raw_df[raw_df["YEAR"].isin(nd_years)].assign(NOVDEC=lambda x: x["MONTH_NUM"].isin([11, 12]))
+    .groupby("NOVDEC")["UNITS"].sum().pipe(lambda g: g[True] / g.sum() * 100)
+)
+
+lim_col, rec_col = st.columns(2)
+
+with lim_col:
+    st.markdown("**What the registry cannot see**")
+    st.markdown(
+        "- **Brands that do not report** (for example, BYD): the real market may be larger, especially for Chinese brands.\n"
+        "- **Changes in who reports:** some of the growth in brands and some share shifts come from the registry, not the market.\n"
+        "- **Prices and versions:** we see units sold, not what people paid or which trims they chose.\n"
+        "- **Plants, production and exports:** only sales in Mexico are shown, so we do not see how many vehicles Mexico builds or ships abroad.\n"
+        "- **Origin:** the data shows where a unit came from, not which plant built it.\n"
+        "- **Hybrids and electric vehicles** are not analysed here, even though they are part of where the market is heading.\n"
+        f"- **Time:** the data stops in December {reg_max}, so later events are not shown."
+    )
+
+with rec_col:
+    st.markdown("**What we recommend**")
+    st.markdown(
+        f"1. **Product Planning:** lead with SUVs ({reg_share(reg_min, 'SEGMENT', 'SUVs'):.0f}% of sales in {reg_min}, "
+        f"{reg_share(reg_max, 'SEGMENT', 'SUVs'):.0f}% in {reg_max}) and keep one or two affordable compact cars for entry-level buyers.\n"
+        f"2. **Sourcing:** treat where the vehicles come from as a competitive choice. Mexican-origin units are "
+        f"{reg_share(reg_max, 'COUNTRY', 'Mexico'):.0f}% of sales and Chinese-origin units are {reg_share(reg_max, 'COUNTRY', 'China'):.0f}%.\n"
+        f"3. **Sales and Marketing:** put stock and promotions into November and December, which bring {nd_share:.0f}% of the year's sales. "
+        "Have stock and financing ready by October.\n"
+        f"4. **Strategy:** do not count on the market alone to grow, since sales grew only "
+        f"{(all_annual[reg_max] / all_annual[reg_max - 1] - 1) * 100:.1f}% in {reg_max}. Growth has to come from taking share, "
+        "and brands like KIA and Mazda show it is possible."
+    )
+st.caption("This section uses the full registry (all brands and years) and does not change with the filters.")
 
 st.divider()
 st.caption("Source: INEGI RAIAVL (2015–2025) • Data cleaned in data_cleaning.ipynb")
